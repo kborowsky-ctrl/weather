@@ -240,12 +240,14 @@ public sealed partial class MainPage : Page
                     await LoadSeasonalOutlookAsync(app, vm, loc).ConfigureAwait(true);
                     await LoadWeekAheadThreatsAsync(app, vm, loc, pointMeta, alerts).ConfigureAwait(true);
                     await LoadPollenAsync(app, vm, loc).ConfigureAwait(true);
+                    await LoadAfdImpactAsync(app, vm, pointMeta).ConfigureAwait(true);
                 }
                 else
                 {
                     vm.SeasonalOutlook = null;
                     vm.WeekAheadThreats = null;
                     vm.Pollen = null;
+                    vm.AfdImpact = null;
                 }
 
                 vm.LastUpdatedText = $"Updated {DateTime.Now:t}";
@@ -281,7 +283,9 @@ public sealed partial class MainPage : Page
                 return;
             }
 
-            // Honor 2 weeks after the actual CPC issuance date when available.
+            // Show from 4 weeks before the season through 2 weeks after issuance.
+            // CPC often publishes the season earlier as Lead 2+ (e.g. DJF in mid-October);
+            // that early fcst_date must not close the window before Lead-1 timing.
             var snap = await app.CpcSeasonal.TryGetAsync(loc.Latitude, loc.Longitude, target).ConfigureAwait(true);
             if (snap is null)
             {
@@ -289,7 +293,11 @@ public sealed partial class MainPage : Page
                 return;
             }
 
-            var end = snap.IssuedOn.AddDays(14);
+            var end = target.WindowEnd;
+            var issuedPlusTwoWeeks = snap.IssuedOn.AddDays(14);
+            if (issuedPlusTwoWeeks > end)
+                end = issuedPlusTwoWeeks;
+
             if (today > end || today < target.WindowStart)
             {
                 vm.SeasonalOutlook = null;
@@ -301,6 +309,18 @@ public sealed partial class MainPage : Page
         catch
         {
             vm.SeasonalOutlook = null;
+        }
+    }
+
+    private static async Task LoadAfdImpactAsync(App app, LocationWeatherViewModel vm, NwsPointMetadata? pointMeta)
+    {
+        try
+        {
+            vm.AfdImpact = await app.AfdImpacts.TryGetAsync(pointMeta?.Office).ConfigureAwait(true);
+        }
+        catch
+        {
+            vm.AfdImpact = null;
         }
     }
 

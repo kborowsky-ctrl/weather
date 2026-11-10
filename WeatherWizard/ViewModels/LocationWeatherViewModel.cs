@@ -51,6 +51,10 @@ public partial class LocationWeatherViewModel : ObservableObject
     [ObservableProperty]
     private PollenReport? _pollen;
 
+    /// <summary>Impactful local AFD key messages (storms / severe / extreme heat-cold), if any.</summary>
+    [ObservableProperty]
+    private AfdImpactReport? _afdImpact;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
     private string _errorBanner = "";

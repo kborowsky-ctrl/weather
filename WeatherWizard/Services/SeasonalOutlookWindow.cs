@@ -2,7 +2,9 @@ namespace WeatherWizard.Services;
 
 /// <summary>
 /// Meteorological seasons (DJF/MAM/JJA/SON) and when the seasonal-outlook indicator is shown:
-/// from 4 weeks before the next season starts through 2 weeks after that season's CPC issuance.
+/// from 4 weeks before the next season starts through 2 weeks after that season's Lead-1 CPC
+/// issuance (third Thursday of the prior month). An earlier Lead 2+ publish of the same season
+/// does not shorten this window.
 /// </summary>
 public static class SeasonalOutlookWindow
 {

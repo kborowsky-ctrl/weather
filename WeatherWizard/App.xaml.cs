@@ -77,6 +77,8 @@ public partial class App : Application
 
     public PollenClient Pollen { get; }
 
+    public AfdImpactClient AfdImpacts { get; }
+
     public SpeechService Speech { get; }
 
     public AlertSpeechCoordinator AlertSpeech { get; }
@@ -102,6 +104,7 @@ public partial class App : Application
         CpcSeasonal = new CpcSeasonalOutlookClient(Http);
         WeekAheadThreats = new WeekAheadThreatClient(Http);
         Pollen = new PollenClient(Http);
+        AfdImpacts = new AfdImpactClient(Http);
         Speech = new SpeechService();
         AlertSpeech = new AlertSpeechCoordinator(Speech);
         Updates = new GitHubUpdateChecker(Http);

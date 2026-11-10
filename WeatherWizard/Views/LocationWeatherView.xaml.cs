@@ -128,7 +128,8 @@ public sealed partial class LocationWeatherView : UserControl
             or nameof(LocationWeatherViewModel.WeekAheadThreats)
             or nameof(LocationWeatherViewModel.HasWeekAheadThreat)
             or nameof(LocationWeatherViewModel.WeekAheadThreatBadgeText)
-            or nameof(LocationWeatherViewModel.Pollen))
+            or nameof(LocationWeatherViewModel.Pollen)
+            or nameof(LocationWeatherViewModel.AfdImpact))
             SyncOutlookBadges();
 
         if (e.PropertyName is nameof(LocationWeatherViewModel.ErrorBanner) or nameof(LocationWeatherViewModel.HasError))
@@ -163,7 +164,7 @@ public sealed partial class LocationWeatherView : UserControl
     }
 
     /// <summary>
-    /// Rebuilds the notices under AQI (week-ahead threats, pollen, seasonal outlook). One shows at a
+    /// Rebuilds the notices under AQI (threats, AFD impacts, pollen, seasonal outlook). One shows at a
     /// time; when several are active they rotate every <see cref="NoticeRotationInterval"/>.
     /// </summary>
     private void SyncOutlookBadges()
@@ -186,6 +187,17 @@ public sealed partial class LocationWeatherView : UserControl
                     HasBorder: false,
                     () => new WeekAheadThreatWindow(threats, label).Activate()));
             }
+        }
+
+        if (_vm.AfdImpact is { Messages.Count: > 0 } afd)
+        {
+            notices.Add(new Notice(
+                "afd",
+                afd.BadgeText,
+                AfdImpactColors.BackgroundFor(afd.Kind),
+                AfdImpactColors.ForegroundFor(afd.Kind),
+                HasBorder: false,
+                () => new AfdImpactWindow(afd, label).Activate()));
         }
 
         if (_vm.Pollen is { IsElevated: true } pollen)
