@@ -5,34 +5,34 @@ using WeatherWizard.Models;
 namespace WeatherWizard.Services;
 
 /// <summary>
-/// Pulls AFD KEY MESSAGES and keeps only storm / severe / flood / wind / extreme heat-cold wording.
-/// Drops dry, seasonable, quiet, and other routine forecast chatter.
+/// Pulls AFD KEY MESSAGES and keeps only storm-system / extreme heat-cold / strong-wind wording.
+/// Drops dry, seasonable, gusty-only, shower, and other routine forecast chatter.
 /// </summary>
 public static partial class AfdImpactParser
 {
-    private static readonly string[] ImpactPhrases =
+    private static readonly string[] StormPhrases =
     [
-        "storminess", "storm track", "winter storm", "ice storm", "severe thunderstorm",
-        "severe weather", "flash flood", "freezing rain", "heavy snow", "heavy rain",
-        "excessive heat", "dangerous heat", "extreme heat", "record heat",
-        "dangerous cold", "extreme cold", "bitter cold", "arctic", "wind chill",
-        "high wind", "damaging wind", "strong wind", "damaging winds", "strong winds",
+        "storminess", "storm track", "storm system", "storm strength", "storms",
+        "winter storm", "ice storm", "severe thunderstorm", "severe weather",
         "tornado", "blizzard", "hurricane", "tropical storm", "nor'easter", "noreaster",
         "derecho", "thundersnow",
     ];
 
-    private static readonly string[] ImpactWords =
+    private static readonly string[] HeatPhrases =
     [
-        "storm", "severe", "tornado", "thunder", "blizzard", "flood", "flooding",
-        "hurricane", "typhoon", "heat", "frigid", "sleet", "ice", "wintry",
+        "excessive heat", "dangerous heat", "extreme heat", "record heat", "heat wave",
     ];
 
-    /// <summary>Routine wording that must not raise a badge by itself.</summary>
-    private static readonly string[] QuietPhrases =
+    private static readonly string[] ColdPhrases =
     [
-        "dry & seasonable", "dry and seasonable", "mainly dry", "seasonable weather",
-        "quiet weather", "no significant", "gradually more sunshine", "more sunshine",
-        "pleasant", "fair weather", "seasonable temperatures", "seasonable temps",
+        "dangerous cold", "extreme cold", "bitter cold", "arctic", "wind chill",
+        "hard freeze", "killing freeze", "freeze warning", "frost advisory", "widespread freeze",
+    ];
+
+    private static readonly string[] WindPhrases =
+    [
+        "high wind", "high winds", "damaging wind", "damaging winds", "strong wind", "strong winds",
+        "extreme wind", "extreme winds",
     ];
 
     public static IReadOnlyList<string> ExtractKeyMessages(string productText)
@@ -50,10 +50,10 @@ public static partial class AfdImpactParser
         {
             var line = rawLine.TrimEnd();
             var trimmed = line.TrimStart();
-            if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed == "-")
+            if (TryReadBulletPrefix(trimmed, out var content))
             {
                 FlushBullet(bullets, current);
-                current.Append(trimmed.Length >= 2 ? trimmed[2..].Trim() : "");
+                current.Append(content);
                 continue;
             }
 
@@ -84,59 +84,33 @@ public static partial class AfdImpactParser
         if (t.Length == 0)
             return false;
 
-        if (QuietPhrases.Any(q => t.Contains(q, StringComparison.Ordinal)))
-        {
-            // Allow through only if a real hazard phrase is also present.
-            if (!HasImpactSignal(t))
-                return false;
-        }
-
-        return HasImpactSignal(t);
+        return ClassifyText(t) is not null;
     }
 
     public static AfdImpactKind Classify(IReadOnlyList<string> messages)
     {
         var joined = Normalize(string.Join(' ', messages));
-        if (ContainsAny(joined, "excessive heat", "dangerous heat", "extreme heat", "record heat", "heat wave")
-            || (WordBoundary(joined, "heat") && !ContainsAny(joined, "storm", "storminess")))
-            return AfdImpactKind.Heat;
-        if (ContainsAny(joined, "frigid", "arctic", "wind chill", "bitter cold", "extreme cold", "dangerous cold"))
-            return AfdImpactKind.Cold;
-        // Storm / severe takes priority over incidental "wet snow" / "wintry" wording in the same bullet.
-        if (ContainsAny(joined, "storminess", "storm track", "severe weather", "severe thunderstorm", "tornado", "derecho", "hurricane", "tropical storm", "nor'easter", "noreaster")
-            || WordBoundary(joined, "storm"))
-            return AfdImpactKind.Storm;
-        if (ContainsAny(joined, "blizzard", "winter storm", "ice storm", "freezing rain", "heavy snow", "wintry", "sleet"))
-            return AfdImpactKind.Winter;
-        if (ContainsAny(joined, "flood", "flooding", "heavy rain"))
-            return AfdImpactKind.Flood;
-        if (ContainsAny(joined, "high wind", "damaging wind", "strong wind", "damaging winds", "strong winds"))
-            return AfdImpactKind.Wind;
-        return AfdImpactKind.Storm;
+        return ClassifyText(joined) ?? AfdImpactKind.Storm;
     }
 
-    private static bool HasImpactSignal(string t)
+    private static AfdImpactKind? ClassifyText(string t)
     {
-        if (ImpactPhrases.Any(p => t.Contains(p, StringComparison.Ordinal)))
-            return true;
+        if (HeatPhrases.Any(p => t.Contains(p, StringComparison.Ordinal))
+            || (WordBoundary(t, "heat") && !ContainsAny(t, "storm", "storminess")))
+            return AfdImpactKind.Heat;
 
-        foreach (var word in ImpactWords)
-        {
-            if (WordBoundary(t, word))
-                return true;
-        }
+        if (ColdPhrases.Any(p => t.Contains(p, StringComparison.Ordinal)))
+            return AfdImpactKind.Cold;
 
-        // "freeze" / "frost" only when framed as a hazard, not a light frost mention in a quiet day.
-        if ((WordBoundary(t, "freeze") || WordBoundary(t, "frost"))
-            && ContainsAny(t, "hard freeze", "killing freeze", "freeze warning", "frost advisory", "widespread freeze", "freeze expected"))
-            return true;
+        if (StormPhrases.Any(p => t.Contains(p, StringComparison.Ordinal))
+            || WordBoundary(t, "storm"))
+            return AfdImpactKind.Storm;
 
-        // Watching/monitoring alone is not enough — need a hazard noun nearby.
-        if (ContainsAny(t, "monitoring", "watching", "potential")
-            && ContainsAny(t, "storm", "storminess", "severe", "blizzard", "flood", "ice", "snow", "heat", "cold", "wind"))
-            return true;
+        // Strong/damaging/high winds only — not "gusty".
+        if (WindPhrases.Any(p => t.Contains(p, StringComparison.Ordinal)))
+            return AfdImpactKind.Wind;
 
-        return false;
+        return null;
     }
 
     private static bool ContainsAny(string t, params string[] parts) =>
@@ -166,6 +140,24 @@ public static partial class AfdImpactParser
         return t;
     }
 
+    /// <summary>Supports dash bullets (<c>- …</c>) and numbered KEY MESSAGES (<c>1) …</c> / <c>1. …</c>).</summary>
+    private static bool TryReadBulletPrefix(string trimmed, out string content)
+    {
+        content = "";
+        if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed == "-")
+        {
+            content = trimmed.Length >= 2 ? trimmed[2..].Trim() : "";
+            return true;
+        }
+
+        var m = NumberedBulletRegex().Match(trimmed);
+        if (!m.Success)
+            return false;
+
+        content = m.Groups[1].Value.Trim();
+        return true;
+    }
+
     private static void FlushBullet(List<string> bullets, StringBuilder current)
     {
         if (current.Length == 0)
@@ -175,6 +167,9 @@ public static partial class AfdImpactParser
         if (text.Length > 0)
             bullets.Add(text);
     }
+
+    [GeneratedRegex(@"^\d+[\)\.]\s+(.*)$", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberedBulletRegex();
 
     [GeneratedRegex(
         @"\.KEY MESSAGES\.\.\.\s*(.*?)(?:\n&&|\n\.(?:DISCUSSION|NEAR TERM|SHORT TERM|LONG TERM|AVIATION|MARINE|FIRE|HYDROLOGY|CLIMATE|PRELIMINARY POINT))",
