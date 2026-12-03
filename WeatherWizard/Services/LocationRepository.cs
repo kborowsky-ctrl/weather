@@ -32,23 +32,9 @@ public sealed class LocationRepository
 
     private static string SettingsPath => Path.Combine(SettingsDirectory, FileName);
 
-    /// <summary>Only <c>Dark</c> selects dark mode; anything else (including empty/legacy) is light.</summary>
-    private static void NormalizeTheme(AppSettings s)
-    {
-        if (string.IsNullOrWhiteSpace(s.Theme))
-        {
-            s.Theme = "Light";
-            return;
-        }
-
-        if (string.Equals(s.Theme, "Dark", StringComparison.OrdinalIgnoreCase))
-        {
-            s.Theme = "Dark";
-            return;
-        }
-
-        s.Theme = "Light";
-    }
+    /// <summary>Normalizes to Light, Dark, or Auto.</summary>
+    private static void NormalizeTheme(AppSettings s) =>
+        s.Theme = AppTheme.NormalizeThemeValue(s.Theme);
 
     public async Task LoadAsync()
     {

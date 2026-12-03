@@ -36,19 +36,13 @@ public sealed partial class LocationWeatherView : UserControl
 
     private string? _loadedBaseMapUrl;
 
-    private static readonly TimeSpan NoticeRotationInterval = TimeSpan.FromMinutes(1);
-
-    private sealed record Notice(
+    private sealed record BadgeItem(
         string Key,
         string Text,
         Windows.UI.Color Background,
         Windows.UI.Color Foreground,
         bool HasBorder,
         Action Open);
-
-    private List<Notice> _notices = [];
-    private int _noticeIndex;
-    private DispatcherTimer? _noticeTimer;
 
     public string VersionDisplay => AppVersion.Display;
 
@@ -92,9 +86,6 @@ public sealed partial class LocationWeatherView : UserControl
             _vm.PropertyChanged -= OnVmPropertyChanged;
             StopPressureBlink();
             StopRadarFlipTimer();
-            StopNoticeRotation();
-            _notices = [];
-            _noticeIndex = 0;
         }
 
         _vm = vm;
@@ -107,8 +98,8 @@ public sealed partial class LocationWeatherView : UserControl
             _appSettingsHandlerWired = true;
         }
 
-        SyncAlertLinkVisibility();
-        SyncOutlookBadges();
+        SyncSunEvent();
+        SyncAlertSlot();
         SyncErrorInfo();
         SyncPressureArrow();
         _ = NavigateMapAsync();
@@ -117,20 +108,24 @@ public sealed partial class LocationWeatherView : UserControl
     private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(LocationWeatherViewModel.CurrentConditions))
+        {
             SyncPressureArrow();
+            SyncSunEvent();
+        }
 
-        if (e.PropertyName is nameof(LocationWeatherViewModel.ActiveAlerts) or nameof(LocationWeatherViewModel.HasAlertDetails))
-            SyncAlertLinkVisibility();
-
-        if (e.PropertyName is nameof(LocationWeatherViewModel.SeasonalOutlook)
-            or nameof(LocationWeatherViewModel.HasSeasonalOutlook)
-            or nameof(LocationWeatherViewModel.SeasonalOutlookLinkText)
+        if (e.PropertyName is nameof(LocationWeatherViewModel.ActiveAlerts)
+            or nameof(LocationWeatherViewModel.HasAlertDetails)
+            or nameof(LocationWeatherViewModel.AlertSummary)
+            or nameof(LocationWeatherViewModel.IsOffline)
+            or nameof(LocationWeatherViewModel.AfdImpact)
             or nameof(LocationWeatherViewModel.WeekAheadThreats)
             or nameof(LocationWeatherViewModel.HasWeekAheadThreat)
             or nameof(LocationWeatherViewModel.WeekAheadThreatBadgeText)
             or nameof(LocationWeatherViewModel.Pollen)
-            or nameof(LocationWeatherViewModel.AfdImpact))
-            SyncOutlookBadges();
+            or nameof(LocationWeatherViewModel.SeasonalOutlook)
+            or nameof(LocationWeatherViewModel.HasSeasonalOutlook)
+            or nameof(LocationWeatherViewModel.SeasonalOutlookLinkText))
+            SyncAlertSlot();
 
         if (e.PropertyName is nameof(LocationWeatherViewModel.ErrorBanner) or nameof(LocationWeatherViewModel.HasError))
             SyncErrorInfo();
@@ -144,151 +139,222 @@ public sealed partial class LocationWeatherView : UserControl
         _ = DispatcherQueue.TryEnqueue(() => _ = RestartRadarCarouselAsync());
     }
 
-    private void SyncAlertLinkVisibility()
+    /// <summary>
+    /// Under AQI: show the next solar event — sunset during the day, sunrise in the evening/night.
+    /// </summary>
+    private void SyncSunEvent()
     {
         if (_vm is null)
+        {
+            SunEventText.Visibility = Visibility.Collapsed;
             return;
+        }
 
-        AlertDetailsLink.Visibility = _vm.HasAlertDetails
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        var cc = _vm.CurrentConditions;
+        var now = cc.ObservationTime ?? DateTimeOffset.Now;
+        string? label = null;
+
+        if (SolarTimeHelper.IsNight(now, cc.SunriseToday, cc.SunsetToday))
+        {
+            var sunrise = ResolveNextSunrise(now, cc.SunriseToday);
+            if (sunrise is { } sr)
+                label = $"Sunrise {sr.ToLocalTime():t}";
+        }
+        else if (cc.SunsetToday is { } sunset)
+        {
+            label = $"Sunset {sunset.ToLocalTime():t}";
+        }
+
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            SunEventText.Visibility = Visibility.Collapsed;
+            SunEventText.Text = "";
+            return;
+        }
+
+        SunEventText.Text = label;
+        SunEventText.Visibility = Visibility.Visible;
     }
 
-    private void AlertDetailsLink_Click(object sender, RoutedEventArgs e)
+    private DateTimeOffset? ResolveNextSunrise(DateTimeOffset now, DateTimeOffset? sunriseToday)
     {
-        if (_vm is null || !_vm.HasAlertDetails)
-            return;
+        if (sunriseToday is { } today && now < today)
+            return today;
 
-        var win = new AlertDetailsWindow(_vm.ActiveAlerts, _vm.Location.TabLabel);
-        win.Activate();
+        foreach (var day in _vm?.ForecastDays ?? [])
+        {
+            if (day.SunriseAt is { } sr && sr > now)
+                return sr;
+        }
+
+        return sunriseToday;
     }
 
     /// <summary>
-    /// Rebuilds the notices under AQI (threats, AFD impacts, pollen, seasonal outlook). One shows at a
-    /// time; when several are active they rotate every <see cref="NoticeRotationInterval"/>.
+    /// Severe-weather strip: clickable badges on one line. Active NWS alerts override every
+    /// other badge until they clear. Offline / empty states use plain text.
     /// </summary>
-    private void SyncOutlookBadges()
+    private void SyncAlertSlot()
     {
         if (_vm is null)
             return;
 
-        var notices = new List<Notice>();
+        // Forecast days usually land after current conditions; refresh sun text here too.
+        SyncSunEvent();
+
+        AlertBadgesPanel.Children.Clear();
+
+        if (_vm.IsOffline)
+        {
+            AlertSlotText.Text = "No internet connection";
+            AlertSlotText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var badges = new List<BadgeItem>();
         var label = _vm.Location.TabLabel;
 
-        if (_vm.WeekAheadThreats is { Threats.Count: > 0 } threats)
+        // Active severe / NWS alerts override pollen, seasonal, AFD, and week-ahead badges.
+        if (_vm.ActiveAlerts.Count > 0)
         {
-            foreach (var t in threats.Threats)
+            var alerts = _vm.ActiveAlerts;
+            foreach (var name in NwsAlertDisplayFormatter.GetDisplaySummaries(alerts))
             {
-                notices.Add(new Notice(
-                    $"threat:{t.Kind}",
-                    $"{t.Title} ({t.ShortDays})",
-                    WeekAheadThreatColors.BackgroundFor(t.Kind),
-                    WeekAheadThreatColors.ForegroundFor(t.Kind),
+                badges.Add(new BadgeItem(
+                    $"alert:{name}",
+                    name,
+                    Windows.UI.Color.FromArgb(255, 0xFF, 0x57, 0x22),
+                    Windows.UI.Color.FromArgb(255, 255, 255, 255),
                     HasBorder: false,
-                    () => new WeekAheadThreatWindow(threats, label).Activate()));
+                    () => new AlertDetailsWindow(alerts, label).Activate()));
+            }
+
+            if (badges.Count == 0)
+            {
+                badges.Add(new BadgeItem(
+                    "alerts",
+                    _vm.AlertSummary,
+                    Windows.UI.Color.FromArgb(255, 0xFF, 0x57, 0x22),
+                    Windows.UI.Color.FromArgb(255, 255, 255, 255),
+                    HasBorder: false,
+                    () => new AlertDetailsWindow(alerts, label).Activate()));
+            }
+        }
+        else
+        {
+            if (_vm.AfdImpact is { Messages.Count: > 0 } afd)
+            {
+                badges.Add(new BadgeItem(
+                    "afd",
+                    afd.BadgeText,
+                    AfdImpactColors.BackgroundFor(afd.Kind),
+                    AfdImpactColors.ForegroundFor(afd.Kind),
+                    HasBorder: false,
+                    () => new AfdImpactWindow(afd, label).Activate()));
+            }
+
+            if (_vm.WeekAheadThreats is { Threats.Count: > 0 } threats)
+            {
+                foreach (var t in threats.Threats)
+                {
+                    badges.Add(new BadgeItem(
+                        $"threat:{t.Kind}",
+                        $"{t.Title} ({t.ShortDays})",
+                        WeekAheadThreatColors.BackgroundFor(t.Kind),
+                        WeekAheadThreatColors.ForegroundFor(t.Kind),
+                        HasBorder: false,
+                        () => new WeekAheadThreatWindow(threats, label).Activate()));
+                }
+            }
+
+            if (_vm.Pollen is { IsElevated: true } pollen)
+            {
+                badges.Add(new BadgeItem(
+                    "pollen",
+                    pollen.BadgeText,
+                    PollenColors.BackgroundFor(pollen),
+                    PollenColors.ForegroundFor(pollen),
+                    HasBorder: false,
+                    () => new PollenDetailsWindow(pollen, label).Activate()));
+            }
+
+            if (_vm.HasSeasonalOutlook && _vm.SeasonalOutlook is { } seasonal)
+            {
+                var code = seasonal.Target.Code;
+                badges.Add(new BadgeItem(
+                    "seasonal",
+                    _vm.SeasonalOutlookLinkText,
+                    SeasonalOutlookColors.BackgroundFor(code),
+                    SeasonalOutlookColors.ForegroundFor(code),
+                    HasBorder: string.Equals(code, "DJF", StringComparison.OrdinalIgnoreCase),
+                    () => new SeasonalOutlookDetailsWindow(seasonal, label).Activate()));
             }
         }
 
-        if (_vm.AfdImpact is { Messages.Count: > 0 } afd)
+        if (badges.Count == 0)
         {
-            notices.Add(new Notice(
-                "afd",
-                afd.BadgeText,
-                AfdImpactColors.BackgroundFor(afd.Kind),
-                AfdImpactColors.ForegroundFor(afd.Kind),
-                HasBorder: false,
-                () => new AfdImpactWindow(afd, label).Activate()));
-        }
-
-        if (_vm.Pollen is { IsElevated: true } pollen)
-        {
-            notices.Add(new Notice(
-                "pollen",
-                pollen.BadgeText,
-                PollenColors.BackgroundFor(pollen),
-                PollenColors.ForegroundFor(pollen),
-                HasBorder: false,
-                () => new PollenDetailsWindow(pollen, label).Activate()));
-        }
-
-        if (_vm.HasSeasonalOutlook && _vm.SeasonalOutlook is { } seasonal)
-        {
-            var code = seasonal.Target.Code;
-            notices.Add(new Notice(
-                "seasonal",
-                _vm.SeasonalOutlookLinkText,
-                SeasonalOutlookColors.BackgroundFor(code),
-                SeasonalOutlookColors.ForegroundFor(code),
-                HasBorder: string.Equals(code, "DJF", StringComparison.OrdinalIgnoreCase),
-                () => new SeasonalOutlookDetailsWindow(seasonal, label).Activate()));
-        }
-
-        // Keep showing the same notice across refreshes when it is still active.
-        var currentKey = _noticeIndex < _notices.Count ? _notices[_noticeIndex].Key : null;
-        _notices = notices;
-        var keep = notices.FindIndex(n => n.Key == currentKey);
-        _noticeIndex = keep >= 0 ? keep : 0;
-
-        if (notices.Count > 1)
-            StartNoticeRotation();
-        else
-            StopNoticeRotation();
-
-        ShowCurrentNotice();
-    }
-
-    private void ShowCurrentNotice()
-    {
-        if (_noticeIndex >= _notices.Count)
-        {
-            NoticeBadge.Visibility = Visibility.Collapsed;
+            AlertSlotText.Text = string.IsNullOrWhiteSpace(_vm.AlertSummary)
+                ? "No active weather alerts."
+                : _vm.AlertSummary;
+            AlertSlotText.Visibility = Visibility.Visible;
             return;
         }
 
-        var n = _notices[_noticeIndex];
-        NoticeText.Text = n.Text;
-        NoticeBadge.Background = new SolidColorBrush(n.Background);
-        var fg = new SolidColorBrush(n.Foreground);
-        NoticeLink.Foreground = fg;
-        NoticeText.Foreground = fg;
-        NoticeBadge.BorderBrush = n.HasBorder ? Application.Current.Resources["AppSectionBorderBrush"] as Brush : null;
-        NoticeBadge.BorderThickness = n.HasBorder ? new Thickness(1) : new Thickness(0);
-        NoticeBadge.Visibility = Visibility.Visible;
+        AlertSlotText.Visibility = Visibility.Collapsed;
+        foreach (var badge in badges)
+            AlertBadgesPanel.Children.Add(BuildBadgeButton(badge));
     }
 
-    private void StartNoticeRotation()
+    private static Border BuildBadgeButton(BadgeItem badge)
     {
-        if (_noticeTimer is not null)
+        var text = new TextBlock
+        {
+            Text = badge.Text,
+            FontSize = 11,
+            TextWrapping = TextWrapping.WrapWholeWords,
+            Foreground = new SolidColorBrush(badge.Foreground),
+        };
+
+        var link = new HyperlinkButton
+        {
+            Content = text,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+            BorderThickness = new Thickness(0),
+            Foreground = new SolidColorBrush(badge.Foreground),
+        };
+        link.Click += (_, _) => badge.Open();
+
+        var border = new Border
+        {
+            Child = link,
+            Padding = new Thickness(6, 3, 6, 3),
+            CornerRadius = new CornerRadius(3),
+            Background = new SolidColorBrush(badge.Background),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        if (badge.HasBorder)
+        {
+            border.BorderBrush = Application.Current.Resources["AppSectionBorderBrush"] as Brush;
+            border.BorderThickness = new Thickness(1);
+        }
+
+        return border;
+    }
+
+    private void ForecastPeriod_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ForecastDayItem day } || !day.OpensHourlyForecast)
+            return;
+        if (_vm is null || _vm.HourlyNext12.Count == 0)
             return;
 
-        _noticeTimer = new DispatcherTimer { Interval = NoticeRotationInterval };
-        _noticeTimer.Tick += OnNoticeTick;
-        _noticeTimer.Start();
-    }
-
-    private void StopNoticeRotation()
-    {
-        if (_noticeTimer is null)
-            return;
-
-        _noticeTimer.Tick -= OnNoticeTick;
-        _noticeTimer.Stop();
-        _noticeTimer = null;
-    }
-
-    private void OnNoticeTick(object? sender, object e)
-    {
-        if (_notices.Count <= 1)
-            return;
-
-        _noticeIndex = (_noticeIndex + 1) % _notices.Count;
-        ShowCurrentNotice();
-    }
-
-    private void NoticeLink_Click(object sender, RoutedEventArgs e)
-    {
-        if (_noticeIndex < _notices.Count)
-            _notices[_noticeIndex].Open();
+        var win = new HourlyForecastWindow(_vm.HourlyNext12, _vm.Location.TabLabel);
+        win.Activate();
     }
 
     private void SyncErrorInfo()
@@ -573,11 +639,14 @@ public sealed partial class LocationWeatherView : UserControl
                 _loadedBaseMapUrl = baseMapUrl;
             }
 
-            if (!string.Equals(_loadedRadarUrl, frame.ImageUrl, StringComparison.OrdinalIgnoreCase))
+            var dark = AppTheme.IsDark(App.Current.Locations.Settings);
+            var recolorDark = dark && frame.Kind == RadarFrameKind.NwsZoomed;
+            var loadKey = recolorDark ? frame.ImageUrl + "#dark" : frame.ImageUrl;
+            if (!string.Equals(_loadedRadarUrl, loadKey, StringComparison.OrdinalIgnoreCase))
             {
                 var url = AppendCacheBuster(new Uri(frame.ImageUrl));
-                await LoadRadarImageAsync(url).ConfigureAwait(true);
-                _loadedRadarUrl = frame.ImageUrl;
+                await LoadRadarImageAsync(url, recolorDark).ConfigureAwait(true);
+                _loadedRadarUrl = loadKey;
             }
 
             ApplyRadarFramePresentation(frame);
@@ -705,7 +774,7 @@ public sealed partial class LocationWeatherView : UserControl
         return url + (uri.Query.Length > 0 ? "&" : "?") + "cb=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     }
 
-    private async Task LoadRadarImageAsync(string url)
+    private async Task LoadRadarImageAsync(string url, bool recolorForDarkMode)
     {
         _heldRadarStream?.Dispose();
         _heldRadarStream = null;
@@ -714,6 +783,18 @@ public sealed partial class LocationWeatherView : UserControl
         var bytes = await App.Current.Http.Client.GetByteArrayAsync(url).ConfigureAwait(true);
         if (bytes.Length == 0)
             throw new InvalidOperationException("Empty radar image.");
+
+        if (recolorForDarkMode)
+        {
+            try
+            {
+                bytes = await Task.Run(() => NwsRadarDarkRecolor.Recolor(bytes)).ConfigureAwait(true);
+            }
+            catch
+            {
+                // Keep the original GIF if recolor fails.
+            }
+        }
 
         var ras = new InMemoryRandomAccessStream();
         using (var output = ras.GetOutputStreamAt(0))

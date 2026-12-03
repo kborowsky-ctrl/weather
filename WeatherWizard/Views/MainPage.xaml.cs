@@ -12,6 +12,7 @@ public sealed partial class MainPage : Page
 {
     private readonly Dictionary<Guid, LocationWeatherViewModel> _viewModels = new();
     private DispatcherTimer? _refreshTimer;
+    private DispatcherTimer? _themeTimer;
     private bool _handlersWired;
 
     public MainPage()
@@ -38,6 +39,7 @@ public sealed partial class MainPage : Page
         App.Current.Locations.Changed += OnLocationsChanged;
         RebuildTabs();
         RestartRefreshTimer();
+        RestartThemeTimer();
         _ = RefreshAllAsync();
     }
 
@@ -51,6 +53,8 @@ public sealed partial class MainPage : Page
             _refreshTimer.Stop();
             _refreshTimer = null;
         }
+
+        StopThemeTimer();
     }
 
     private void OnLocationsChanged(object? sender, EventArgs e)
@@ -59,6 +63,7 @@ public sealed partial class MainPage : Page
         {
             RebuildTabs();
             RestartRefreshTimer();
+            RestartThemeTimer();
             await RefreshAllAsync();
         });
     }
@@ -77,6 +82,39 @@ public sealed partial class MainPage : Page
         };
         _refreshTimer.Tick += OnRefreshTick;
         _refreshTimer.Start();
+    }
+
+    private void RestartThemeTimer()
+    {
+        StopThemeTimer();
+        if (!AppTheme.IsAuto(App.Current.Locations.Settings))
+            return;
+
+        _themeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _themeTimer.Tick += OnThemeTick;
+        _themeTimer.Start();
+    }
+
+    private void StopThemeTimer()
+    {
+        if (_themeTimer is null)
+            return;
+
+        _themeTimer.Tick -= OnThemeTick;
+        _themeTimer.Stop();
+        _themeTimer = null;
+    }
+
+    private void OnThemeTick(object? sender, object e)
+    {
+        if (!AppTheme.IsAuto(App.Current.Locations.Settings))
+        {
+            StopThemeTimer();
+            return;
+        }
+
+        if (AppTheme.Apply(App.Current.Locations.Settings))
+            RequestRefresh(); // radar recolor / chrome when crossing sunrise/sunset
     }
 
     private void OnRefreshTick(object? sender, object e)
@@ -169,9 +207,23 @@ public sealed partial class MainPage : Page
 
                 vm.CurrentConditions = bundle.Current;
 
+                if (isFirstLocation)
+                {
+                    app.ThemeSunrise = bundle.Current.SunriseToday;
+                    app.ThemeSunset = bundle.Current.SunsetToday;
+                    if (AppTheme.IsAuto(app.Locations.Settings))
+                        AppTheme.Apply(app.Locations.Settings);
+                }
+
+                ForecastDayItem.MarkHourlyForecastRow(listDays);
+
                 vm.ForecastDays.Clear();
                 foreach (var d in listDays)
                     vm.ForecastDays.Add(d);
+
+                vm.HourlyNext12.Clear();
+                foreach (var h in bundle.HourlyNext12)
+                    vm.HourlyNext12.Add(h);
 
                 IReadOnlyList<WeatherAlertItem> alerts;
                 if (loc.IsUnitedStates)
@@ -250,12 +302,25 @@ public sealed partial class MainPage : Page
                     vm.AfdImpact = null;
                 }
 
+                vm.IsOffline = false;
                 vm.LastUpdatedText = $"Updated {DateTime.Now:t}";
                 vm.ErrorBanner = string.Empty;
             }
             catch (Exception ex)
             {
-                vm.ErrorBanner = ex.Message;
+                if (NetworkFailure.IsOffline(ex))
+                {
+                    vm.IsOffline = true;
+                    vm.AlertSummary = "No internet connection";
+                    vm.ActiveAlerts = [];
+                    vm.AlertLink = null;
+                    vm.ErrorBanner = string.Empty;
+                }
+                else
+                {
+                    vm.IsOffline = false;
+                    vm.ErrorBanner = ex.Message;
+                }
             }
         }
 
@@ -269,7 +334,11 @@ public sealed partial class MainPage : Page
     }
 
     /// <summary>Triggers a full refresh (same as the toolbar refresh control).</summary>
-    public void RequestRefresh() => _ = RefreshAllAsync();
+    public void RequestRefresh()
+    {
+        RestartThemeTimer();
+        _ = RefreshAllAsync();
+    }
 
     private static async Task LoadSeasonalOutlookAsync(App app, LocationWeatherViewModel vm, SavedLocation loc)
     {

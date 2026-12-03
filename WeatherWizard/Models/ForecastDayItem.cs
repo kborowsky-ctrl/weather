@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using WeatherWizard.Services;
 
 namespace WeatherWizard.Models;
@@ -38,6 +39,39 @@ public sealed class ForecastDayItem
 
     public string PrecipDisplay =>
         PrecipChance is int p ? $"{p}% precip" : "";
+
+    /// <summary>
+    /// The current daytime period opens the Next 12 hours window.
+    /// NWS names that row "This Afternoon" or "Today", so it is marked explicitly.
+    /// </summary>
+    public bool OpensHourlyForecast { get; set; }
+
+    /// <summary>1 for the clickable current-day row, 0 for every other row.</summary>
+    public double TodayOutlineOpacity => OpensHourlyForecast ? 1 : 0;
+
+    /// <summary>Space between the Today label and its outline. Other rows stay flush.</summary>
+    public Thickness HourlyChipPadding =>
+        OpensHourlyForecast ? new Thickness(8, 5, 8, 5) : new Thickness(0);
+
+    /// <summary>Extra room above and below the Today chip so it clears the row text and divider.</summary>
+    public Thickness HourlyChipMargin =>
+        OpensHourlyForecast ? new Thickness(0, 4, 4, 4) : new Thickness(0);
+
+    public Thickness HourlyChipBorderThickness =>
+        OpensHourlyForecast ? new Thickness(1.5) : new Thickness(0);
+
+    /// <summary>
+    /// Marks the first forecast period (Today, This Afternoon, or Tonight) so its click
+    /// opens the Next 12 hours window. The first row is always the current period.
+    /// </summary>
+    public static void MarkHourlyForecastRow(IEnumerable<ForecastDayItem> days)
+    {
+        foreach (var day in days)
+        {
+            day.OpensHourlyForecast = true;
+            return;
+        }
+    }
 
     public string HighLowLine =>
         HiLoDisplay.Length > 0 ? HiLoDisplay : $"H {Math.Round(HighF)}° / L {Math.Round(LowF)}°";

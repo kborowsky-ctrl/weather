@@ -53,8 +53,9 @@ public static class MapUrlBuilder
             CultureInfo.InvariantCulture,
             $"?bbox={bbox}&bboxSR=3857&imageSR=3857&size={RegionalRadarPixelWidth},{RegionalRadarPixelHeight}&dpi=96&f=image");
 
+        // Transparent basemap so dark mode can show through the host background.
         return (
-            new Uri(ReferenceMapExport + common + "&format=png32"),
+            new Uri(ReferenceMapExport + common + "&format=png32&transparent=true"),
             new Uri(RadarMosaicExport + common + "&format=png32&transparent=true"));
     }
 

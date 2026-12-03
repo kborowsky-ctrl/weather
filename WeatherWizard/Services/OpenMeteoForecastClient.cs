@@ -257,7 +257,46 @@ public sealed class OpenMeteoForecastClient(HttpClientFactory http, OpenMeteoAir
             merged.Add(tonight);
         }
 
-        return new ForecastBundle(panel, merged);
+        var hourlyNext = BuildNext12Hours(nowTime, hourlyTimes, hourlyTemps, hourlyPops, hourlyCodes, days);
+
+        return new ForecastBundle(panel, merged, hourlyNext);
+    }
+
+    private static IReadOnlyList<HourlyForecastSlot> BuildNext12Hours(
+        DateTimeOffset now,
+        IReadOnlyList<DateTimeOffset> hourTimes,
+        IReadOnlyList<double> hourTemps,
+        IReadOnlyList<int?> hourPops,
+        IReadOnlyList<int> hourCodes,
+        IReadOnlyList<ForecastDayItem> days)
+    {
+        if (hourTimes.Count == 0)
+            return [];
+
+        var start = ClosestHourlyIndex(hourTimes, now);
+        if (start < hourTimes.Count && hourTimes[start] < now.AddMinutes(-30) && start + 1 < hourTimes.Count)
+            start++;
+
+        var slots = new List<HourlyForecastSlot>();
+        for (var n = 0; n < 12 && start + n < hourTimes.Count; n++)
+        {
+            var i = start + n;
+            var time = hourTimes[i];
+            var code = i < hourCodes.Count ? hourCodes[i] : 0;
+            var day = days.FirstOrDefault(d => d.Date == DateOnly.FromDateTime(time.LocalDateTime) && !d.IsNightPeriod);
+            var isNight = SolarTimeHelper.IsNight(time, day?.SunriseAt, day?.SunsetAt);
+            var temp = i < hourTemps.Count ? hourTemps[i] : double.NaN;
+            var pop = i < hourPops.Count ? hourPops[i] : null;
+            slots.Add(new HourlyForecastSlot(
+                time,
+                time.ToLocalTime().ToString("ddd h tt", CultureInfo.CurrentCulture),
+                WeatherCodeInterpreter.Describe(code),
+                double.IsNaN(temp) ? "—" : $"{Math.Round(temp)}°F",
+                pop is int p ? $"{p}%" : "—",
+                WeatherCodeInterpreter.Emoji(code, isNight, time)));
+        }
+
+        return slots;
     }
 
     private static ForecastDayItem? BuildNightForecast(
@@ -421,7 +460,10 @@ public sealed class OpenMeteoForecastClient(HttpClientFactory http, OpenMeteoAir
 
 }
 
-public sealed record ForecastBundle(CurrentConditionsPanel Current, IReadOnlyList<ForecastDayItem> Days);
+public sealed record ForecastBundle(
+    CurrentConditionsPanel Current,
+    IReadOnlyList<ForecastDayItem> Days,
+    IReadOnlyList<HourlyForecastSlot> HourlyNext12);
 
 file static class WindCompass
 {

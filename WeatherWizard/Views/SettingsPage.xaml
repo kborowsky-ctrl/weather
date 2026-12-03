@@ -132,16 +132,18 @@
                             FontWeight="SemiBold"
                             Foreground="{ThemeResource AppBodyTextBrush}"
                             Text="Appearance" />
-                        <ToggleSwitch
-                            x:Name="DarkModeSwitch"
-                            Header="Dark mode (black background, light text)"
-                            OffContent="Light"
-                            OnContent="Dark"
-                            Toggled="OnDarkModeToggled" />
+                        <ComboBox
+                            x:Name="ThemeBox"
+                            Header="Appearance"
+                            SelectionChanged="OnThemeChanged">
+                            <ComboBoxItem Tag="Light" Content="Light" />
+                            <ComboBoxItem Tag="Dark" Content="Dark" />
+                            <ComboBoxItem Tag="Auto" Content="Auto (sunrise / sunset)" />
+                        </ComboBox>
                         <TextBlock
                             FontSize="11"
                             Foreground="{ThemeResource AppMutedTextBrush}"
-                            Text="Light mode uses a white background with dark text. Dark mode uses a black background with light text."
+                            Text="Light uses a white background. Dark uses a soft charcoal background with light text. Auto follows sunrise and sunset for your first saved location."
                             TextWrapping="WrapWholeWords" />
                     </StackPanel>
                 </Border>

@@ -55,6 +55,11 @@ public partial class App : Application
 
     public LocationRepository Locations { get; } = new();
 
+    /// <summary>Sunrise/sunset for Theme=Auto (usually the first saved location).</summary>
+    public DateTimeOffset? ThemeSunrise { get; set; }
+
+    public DateTimeOffset? ThemeSunset { get; set; }
+
     public HttpClientFactory Http { get; }
 
     public OpenMeteoGeocodingClient Geocoding { get; }

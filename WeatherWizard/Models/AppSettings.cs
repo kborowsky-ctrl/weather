@@ -9,7 +9,7 @@ public sealed class AppSettings
     /// <summary>Refresh interval in minutes. Default 15.</summary>
     public int RefreshIntervalMinutes { get; set; } = 15;
 
-    /// <summary>"Light" or "Dark". Controls app chrome and high-contrast page backgrounds.</summary>
+    /// <summary>"Light", "Dark", or "Auto" (follow local sunrise/sunset for the first saved location).</summary>
     public string Theme { get; set; } = "Light";
 
     /// <summary>

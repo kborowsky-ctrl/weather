@@ -118,27 +118,12 @@
                                 Foreground="{ThemeResource AppBodyTextBrush}"
                                 Text="{Binding CurrentConditions.Row3Right}"
                                 TextWrapping="WrapWholeWords" />
-                            <Border
-                                x:Name="NoticeBadge"
-                                Padding="4,2"
-                                HorizontalAlignment="Left"
-                                CornerRadius="3"
-                                Visibility="Collapsed">
-                                <HyperlinkButton
-                                    x:Name="NoticeLink"
-                                    MinHeight="0"
-                                    Padding="0"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Background="Transparent"
-                                    BorderThickness="0"
-                                    Click="NoticeLink_Click">
-                                    <TextBlock
-                                        x:Name="NoticeText"
-                                        FontSize="11"
-                                        TextWrapping="WrapWholeWords" />
-                                </HyperlinkButton>
-                            </Border>
+                            <TextBlock
+                                x:Name="SunEventText"
+                                FontSize="11"
+                                Foreground="{ThemeResource AppBodyTextBrush}"
+                                TextWrapping="WrapWholeWords"
+                                Visibility="Collapsed" />
                         </StackPanel>
 
                         <TextBlock
@@ -165,28 +150,16 @@
                 BorderThickness="1"
                 CornerRadius="6">
                 <StackPanel Spacing="4">
-                    <Grid HorizontalAlignment="Stretch" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock
-                            Grid.Column="0"
-                            HorizontalAlignment="Stretch"
-                            FontSize="11"
-                            Foreground="{ThemeResource AppBodyTextBrush}"
-                            Text="{Binding AlertSummary}"
-                            TextWrapping="WrapWholeWords" />
-                        <HyperlinkButton
-                            x:Name="AlertDetailsLink"
-                            Grid.Column="1"
-                            Padding="4,0"
-                            VerticalAlignment="Center"
-                            Click="AlertDetailsLink_Click"
-                            Content="Details"
-                            Foreground="{ThemeResource AppBodyTextBrush}"
-                            Visibility="Collapsed" />
-                    </Grid>
+                    <TextBlock
+                        x:Name="AlertSlotText"
+                        HorizontalAlignment="Stretch"
+                        FontSize="11"
+                        Foreground="{ThemeResource AppBodyTextBrush}"
+                        TextWrapping="WrapWholeWords" />
+                    <StackPanel
+                        x:Name="AlertBadgesPanel"
+                        Orientation="Horizontal"
+                        Spacing="6" />
 
                     <InfoBar
                         x:Name="ErrorInfo"
@@ -216,7 +189,7 @@
 
                         <Grid Grid.Row="0" ColumnSpacing="4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="108" />
                                 <ColumnDefinition Width="32" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="72" />
@@ -267,26 +240,57 @@
                                         BorderBrush="{ThemeResource AppSectionBorderBrush}"
                                         BorderThickness="0,0,0,1">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="80" />
+                                            <ColumnDefinition Width="108" />
                                             <ColumnDefinition Width="32" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="72" />
                                             <ColumnDefinition Width="36" />
                                         </Grid.ColumnDefinitions>
 
-                                        <StackPanel Grid.Column="0" Spacing="0">
-                                            <TextBlock
-                                                FontSize="11"
-                                                FontWeight="SemiBold"
-                                                Foreground="{ThemeResource AppBodyTextBrush}"
-                                                Text="{Binding PeriodTitle}"
-                                                TextWrapping="WrapWholeWords" />
-                                            <TextBlock
-                                                FontSize="9"
-                                                Foreground="{ThemeResource AppMutedTextBrush}"
-                                                Text="{Binding DateSubtitle}"
-                                                TextWrapping="WrapWholeWords" />
-                                        </StackPanel>
+                                        <Button
+                                            Grid.Column="0"
+                                            MinWidth="0"
+                                            MinHeight="0"
+                                            Padding="0"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            IsHitTestVisible="{Binding OpensHourlyForecast}"
+                                            IsTabStop="{Binding OpensHourlyForecast}"
+                                            Click="ForecastPeriod_Click">
+                                            <Button.Resources>
+                                                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent" />
+                                                <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="Transparent" />
+                                                <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
+                                                <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+                                                <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+                                                <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent" />
+                                            </Button.Resources>
+                                            <Grid Margin="{Binding HourlyChipMargin}">
+                                                <Border
+                                                    Background="#142563EB"
+                                                    BorderBrush="#802563EB"
+                                                    BorderThickness="{Binding HourlyChipBorderThickness}"
+                                                    CornerRadius="4"
+                                                    IsHitTestVisible="False"
+                                                    Opacity="{Binding TodayOutlineOpacity}" />
+                                                <StackPanel Margin="{Binding HourlyChipPadding}" Spacing="1">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{ThemeResource AppBodyTextBrush}"
+                                                        Text="{Binding PeriodTitle}"
+                                                        TextWrapping="WrapWholeWords" />
+                                                    <TextBlock
+                                                        FontSize="9"
+                                                        Foreground="{ThemeResource AppMutedTextBrush}"
+                                                        Text="{Binding DateSubtitle}"
+                                                        TextWrapping="WrapWholeWords" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Button>
 
                                         <views:ConditionWeatherIcon
                                             Grid.Column="1"

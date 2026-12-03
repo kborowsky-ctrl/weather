@@ -11,7 +11,7 @@ public sealed partial class SettingsPage : Page
 {
     private readonly ObservableCollection<SavedLocation> _locations = new();
     private bool _suppressRefreshMinutesEvents;
-    private bool _suppressDarkModeEvents;
+    private bool _suppressThemeEvents;
     private bool _suppressStartWithWindowsEvents;
     private bool _suppressCheckUpdatesEvents;
     private bool _suppressSpeakAlertsEvents;
@@ -43,9 +43,9 @@ public sealed partial class SettingsPage : Page
         RefreshMinutesBox.Value = App.Current.Locations.Settings.RefreshIntervalMinutes;
         _suppressRefreshMinutesEvents = false;
 
-        _suppressDarkModeEvents = true;
-        DarkModeSwitch.IsOn = AppTheme.IsDark(App.Current.Locations.Settings);
-        _suppressDarkModeEvents = false;
+        _suppressThemeEvents = true;
+        SyncThemeCombo();
+        _suppressThemeEvents = false;
 
         _suppressSpeakAlertsEvents = true;
         SpeakWeatherAlertsSwitch.IsOn = App.Current.Locations.Settings.SpeakWeatherAlerts;
@@ -314,14 +314,34 @@ public sealed partial class SettingsPage : Page
             : "Weather warning voice announcements are off.";
     }
 
-    private async void OnDarkModeToggled(object sender, RoutedEventArgs e)
+    private void SyncThemeCombo()
     {
-        if (_suppressDarkModeEvents)
+        var theme = AppTheme.NormalizeThemeValue(App.Current.Locations.Settings.Theme);
+        foreach (var item in ThemeBox.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag as string, theme, StringComparison.OrdinalIgnoreCase))
+            {
+                ThemeBox.SelectedItem = item;
+                return;
+            }
+        }
+
+        ThemeBox.SelectedIndex = 0;
+    }
+
+    private async void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressThemeEvents)
             return;
 
-        App.Current.Locations.Settings.Theme = DarkModeSwitch.IsOn ? "Dark" : "Light";
+        if (ThemeBox.SelectedItem is not ComboBoxItem { Tag: string tag })
+            return;
+
+        App.Current.Locations.Settings.Theme = AppTheme.NormalizeThemeValue(tag);
         AppTheme.Apply(App.Current.Locations.Settings);
         await App.Current.Locations.SaveAsync(raiseChanged: false).ConfigureAwait(true);
+        // Reload radar so RIDGE recolor / transparent basemap match the new theme.
+        App.Current.RequestMainRefresh();
     }
 
     private async void OnStartWithWindowsToggled(object sender, RoutedEventArgs e)

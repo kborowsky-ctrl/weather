@@ -55,6 +55,10 @@ public partial class LocationWeatherViewModel : ObservableObject
     [ObservableProperty]
     private AfdImpactReport? _afdImpact;
 
+    /// <summary>True when the last refresh failed due to no network / DNS.</summary>
+    [ObservableProperty]
+    private bool _isOffline;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
     private string _errorBanner = "";
@@ -67,4 +71,7 @@ public partial class LocationWeatherViewModel : ObservableObject
     [ObservableProperty] private int _radarStamp;
 
     public ObservableCollection<ForecastDayItem> ForecastDays { get; } = new();
+
+    /// <summary>Next 12 hours, opened from the Today forecast row.</summary>
+    public ObservableCollection<HourlyForecastSlot> HourlyNext12 { get; } = new();
 }

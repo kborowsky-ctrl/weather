@@ -7,9 +7,21 @@ namespace WeatherWizard.Services;
 
 public static class AppTheme
 {
-    public static void Apply(AppSettings settings)
+    /// <summary>Soft charcoal — less harsh than pure black in dark mode.</summary>
+    public static readonly Color DarkPageBackground = Color.FromArgb(255, 32, 32, 32);
+
+    private static bool? _lastAppliedDark;
+
+    /// <summary>
+    /// Applies Light/Dark chrome. For Theme=Auto, uses sunrise/sunset on
+    /// <see cref="App.ThemeSunrise"/> / <see cref="App.ThemeSunset"/> (night → dark).
+    /// Returns true when the effective light/dark state changed.
+    /// </summary>
+    public static bool Apply(AppSettings settings)
     {
         var dark = IsDark(settings);
+        var changed = _lastAppliedDark != dark;
+        _lastAppliedDark = dark;
 
         if (App.Current.ThemeScope is FrameworkElement root)
         {
@@ -21,16 +33,16 @@ public static class AppTheme
         // Mutate existing brush instances so controls that already resolved ThemeResource update.
         TrySetBrushColor(
             "AppPageBackgroundBrush",
-            dark ? Color.FromArgb(255, 0, 0, 0) : Color.FromArgb(255, 255, 255, 255));
+            dark ? DarkPageBackground : Color.FromArgb(255, 255, 255, 255));
         TrySetBrushColor(
             "AppSectionBorderBrush",
-            dark ? Color.FromArgb(255, 90, 90, 90) : Color.FromArgb(255, 189, 189, 189));
+            dark ? Color.FromArgb(255, 72, 72, 72) : Color.FromArgb(255, 189, 189, 189));
         TrySetBrushColor(
             "AppBodyTextBrush",
-            dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 0, 0, 0));
+            dark ? Color.FromArgb(255, 236, 236, 236) : Color.FromArgb(255, 0, 0, 0));
         TrySetBrushColor(
             "AppMutedTextBrush",
-            dark ? Color.FromArgb(255, 207, 207, 207) : Color.FromArgb(255, 92, 92, 92));
+            dark ? Color.FromArgb(255, 176, 176, 176) : Color.FromArgb(255, 92, 92, 92));
 
         if (App.Current.MainWindow is { } w)
         {
@@ -50,6 +62,8 @@ public static class AppTheme
                 // TitleBar color APIs can vary by OS/SDK; ignore if unsupported.
             }
         }
+
+        return changed;
     }
 
     private static void TrySetBrushColor(string key, Color color)
@@ -71,6 +85,29 @@ public static class AppTheme
         rd[key] = new SolidColorBrush(color);
     }
 
-    public static bool IsDark(AppSettings settings) =>
-        string.Equals(settings.Theme, "Dark", StringComparison.OrdinalIgnoreCase);
+    public static bool IsAuto(AppSettings settings) =>
+        string.Equals(settings.Theme, "Auto", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsDark(AppSettings settings)
+    {
+        if (IsAuto(settings))
+        {
+            return SolarTimeHelper.IsNight(
+                DateTimeOffset.Now,
+                App.Current.ThemeSunrise,
+                App.Current.ThemeSunset);
+        }
+
+        return string.Equals(settings.Theme, "Dark", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Normalized theme token for settings UI: Light, Dark, or Auto.</summary>
+    public static string NormalizeThemeValue(string? theme)
+    {
+        if (string.Equals(theme, "Dark", StringComparison.OrdinalIgnoreCase))
+            return "Dark";
+        if (string.Equals(theme, "Auto", StringComparison.OrdinalIgnoreCase))
+            return "Auto";
+        return "Light";
+    }
 }
